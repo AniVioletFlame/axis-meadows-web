@@ -23,6 +23,8 @@ export const ELEMENT: Record<Element, { emoji: string; name: string; color: stri
   blossom: { emoji: '🌸', name: 'Blossom', color: 'rgb(230,153,204)' },
 };
 
+export const ELEMENTS: Element[] = ['meadow', 'celestial', 'flame', 'tide', 'wind', 'spark', 'shadow', 'blossom'];
+
 export const BIOMES: Biome[] = ['wildflowerFields', 'whisperingGrove', 'stardustShore', 'emberglade', 'crystalHollow'];
 
 export const BIOME: Record<Biome, { name: string; description: string; file: string }> = {

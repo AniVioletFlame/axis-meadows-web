@@ -1,7 +1,7 @@
 // The Violet Archive (Kitsune Sanctuary) — ported from VioletArchiveModels.swift,
 // plus personal Sanctuary scenes from TSUKI-AND-FOX.md and Sanctuary of the Violet Flame.
 
-import { BY_ID, ROSTER, type Biome, type Chibi } from './data';
+import { ROSTER, type Biome, type Chibi } from './data';
 
 export interface ArchiveStill {
   id: number; // 1..6
@@ -454,7 +454,7 @@ export const VIOLET_COMPANIONS: CompanionCard[] = [
     name: 'Tsuki',
     role: 'Moonlit Wanderer of Crystal Hollow',
     badge: '🌙 Lotus Pond Watcher',
-    sprite: `portraits/${BY_ID['tsuki-moon'].id}.png`,
+    sprite: 'portraits/tsuki-moon.png',
     note: '“Stay as long as you want. The crystals like the company... even when you two are very loud.”',
   },
 ];

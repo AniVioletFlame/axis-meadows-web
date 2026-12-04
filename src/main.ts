@@ -3,7 +3,7 @@ import {
   ARCHIVE_BY_ID, ARCHIVE_ENTRIES, SANCTUARY_SCENES, SANCTUARY_SCENE_BY_ID, SANCTUARY_STILLS, VIOLET_COMPANIONS,
   type SanctuaryScene,
 } from './archive';
-import { BIOME, ELEMENT, ELEMENTS, RARITY, ROSTER, befriendRate, byID, type Chibi, type Element } from './data';
+import { BIOME, ELEMENT, ELEMENTS, RARITY, ROSTER, byID, type Chibi, type Element } from './data';
 import { assetURL, paths } from './assets';
 import { BASEMENT, BASEMENT_TYPES, BasementEngine, HOME, isBasement, isLastPage, mapName, visitLine, type HomeID } from './basement';
 import { Chibidex, safeLocalStorage } from './store';
@@ -187,7 +187,12 @@ basement.onChange(() => {
 
 // ---------- encounter ----------
 
-let fx: { sweet: number | null; burst: number | null; busy: boolean } = { sweet: null, burst: null, busy: false };
+let fx: { sweet: number | null; treat: boolean; burst: number | null; busy: boolean } = {
+  sweet: null,
+  treat: false,
+  burst: null,
+  busy: false,
+};
 
 function renderEncounter() {
   const el = $('encounter');
@@ -197,6 +202,22 @@ function renderEncounter() {
   const res = engine.result;
   const fxImg = (name: string, cls: string) => `<img class="${cls}" src="${assetURL(paths.fx(name))}" alt="">`;
   const burst = fx.burst ?? (res === 'befriended' ? 5 : null);
+  const chancePct = Math.round(engine.currentBefriendChance * 100);
+
+  const pills: string[] = [];
+  if (engine.buddyBoostName) pills.push(`<span class="warm-pill cyan">✨ ${esc(engine.buddyBoostName)} +12%</span>`);
+  if (engine.talkCount > 0) pills.push(`<span class="warm-pill pink">💬 Talk ×${engine.talkCount}</span>`);
+  if (engine.treatShared) pills.push(`<span class="warm-pill orange">🍯 Treat +20%</span>`);
+
+  const warmthBar = `
+    <div class="warmth-box">
+      <div class="warmth-head">
+        <span>💗 Comfort &amp; Trust</span>
+        <b>Star Candy Invite: ${chancePct}%</b>
+      </div>
+      <div class="warmth-track"><div class="warmth-fill" style="width:${Math.max(4, chancePct)}%"></div></div>
+      ${pills.length ? `<div class="warmth-pills">${pills.join('')}</div>` : ''}
+    </div>`;
 
   let actions = '';
   if (res === 'befriended') {
@@ -204,21 +225,52 @@ function renderEncounter() {
       <div class="result good"><b>✨ Befriended! ✨</b><span>${esc(c.name)} joined your party!</span></div>
       <button class="cta" data-act="close">Welcome, ${esc(c.name)}! 🌸</button>`;
   } else if (res === 'shy') {
+    const canWarmMore = engine.canSweetTalk || engine.canShareTreat;
     actions = `
-      <div class="result shy"><b>${esc(c.name)} isn't ready yet…</b><span>She looks a bit hesitant.</span></div>
+      <div class="result shy">
+        <b>${esc(c.name)} isn't quite ready yet…</b>
+        <span>Your warmth stayed at ${chancePct}%—talk a little more or try offering Star Candy again.</span>
+      </div>
+      ${canWarmMore ? `<button class="cta warm-resume" data-act="resume">💬 Keep Warming Up (${chancePct}%)</button>` : ''}
       <div class="pair">
         <button class="soft" data-act="close">Let her be</button>
-        <button class="solid" data-act="candy">Try again</button>
+        <button class="solid" data-act="candy">Offer Candy (${chancePct}%)</button>
       </div>`;
   } else {
-    const row = (act: string, icon: string, title: string, sub: string, cls: string) =>
-      `<button class="action ${cls}" data-act="${act}" ${fx.busy ? 'disabled' : ''}>${icon}<span class="txt"><b>${title}</b><small>${sub}</small></span><i>›</i></button>`;
+    const row = (act: string, icon: string, title: string, sub: string, cls: string, enabled = true) =>
+      `<button class="action ${cls}" data-act="${act}" ${fx.busy || !enabled ? 'disabled' : ''}>${icon}<span class="txt"><b>${title}</b><small>${esc(sub)}</small></span><i>›</i></button>`;
     actions = `<div class="actions">
-      ${row('candy', fxImg('star-candy', 'act-icon'), 'Offer Star Candy', `Catch rate ${Math.round(befriendRate(c) * 100)}%`, 'purple')}
-      ${row('sweet', fxImg('sweet-talk-charm', 'act-icon'), 'Sweet Talk', '+20% charm bonus', 'pink')}
-      ${row('close', '<span class="act-emoji">👋</span>', 'Wave Goodbye', 'Flee safely', 'gray')}
+      ${row(
+        'sweet',
+        fxImg('sweet-talk-charm', 'act-icon'),
+        engine.talkCount >= engine.maxTalkCount ? 'Sweet Talk (Warmth Maxed)' : 'Sweet Talk',
+        engine.canSweetTalk
+          ? `Build +15% persistent comfort (${engine.talkCount}/${engine.maxTalkCount})`
+          : 'She’s already smiling warmly at your words',
+        'pink',
+        engine.canSweetTalk,
+      )}
+      ${row(
+        'treat',
+        '<span class="act-emoji">🍯</span>',
+        engine.treatShared ? 'Favorite Treat Shared' : 'Share Favorite Treat',
+        engine.treatShared ? 'She loved it! (+20% comfort active)' : `+20% comfort · ${engine.favoriteTreatName}`,
+        'orange',
+        engine.canShareTreat,
+      )}
+      ${row(
+        'candy',
+        fxImg('star-candy', 'act-icon'),
+        'Offer Star Candy',
+        `Invite her to join · ${chancePct}% comfort chance`,
+        'purple',
+      )}
+      ${row('close', '<span class="act-emoji">👋</span>', 'Wave Goodbye', 'Step back peacefully', 'gray')}
     </div>`;
   }
+
+  const dialogueText = res === 'befriended' ? c.befriendDialogue : engine.statusNote ?? c.greetDialogue;
+  const dialogueIcon = engine.statusNote && res !== 'befriended' ? '✨' : '💬';
 
   el.innerHTML = `
     <div class="card encounter-card" role="dialog" aria-label="Encounter with ${esc(c.name)}">
@@ -228,9 +280,11 @@ function renderEncounter() {
         ${burst ? fxImg(`befriended-burst-${burst}`, 'burst') : ''}
         ${portraitImg(c, 'enc-portrait')}
         ${fx.sweet ? fxImg(`sweet-talk-charm-${fx.sweet}`, 'charm') : ''}
+        ${fx.treat ? '<div class="treat-fx">🍯✨</div>' : ''}
         <div class="tag">${iconImg(c, 16)}<b>${ELEMENT[c.element].name}</b><i>•</i><span class="stars">${stars(c)}</span></div>
       </div>
-      <div class="dialogue"><span>💬</span><em>${esc(res === 'befriended' ? c.befriendDialogue : c.greetDialogue)}</em></div>
+      ${warmthBar}
+      <div class="dialogue"><span>${dialogueIcon}</span><em>${esc(dialogueText)}</em></div>
       <div class="enc-actions">${actions}</div>
     </div>`;
 }
@@ -240,17 +294,26 @@ $('encounter').addEventListener('click', async (e) => {
   if (!btn || btn.disabled || fx.busy) return;
   const act = btn.dataset.act;
   if (act === 'close') engine.clear();
-  else if (act === 'candy') afterAttempt(engine.attemptBefriend(false));
+  else if (act === 'resume') engine.resumeWarmingUp();
+  else if (act === 'candy') void afterAttempt(engine.attemptBefriend());
   else if (act === 'sweet') {
     fx.busy = true;
     for (const f of [1, 2, 3, 2, 1]) {
       fx.sweet = f;
       renderEncounter();
-      await sleep(90);
+      await sleep(85);
     }
     fx.sweet = null;
     fx.busy = false;
-    afterAttempt(engine.attemptBefriend(true));
+    engine.sweetTalk();
+  } else if (act === 'treat') {
+    fx.busy = true;
+    fx.treat = true;
+    renderEncounter();
+    await sleep(240);
+    fx.treat = false;
+    fx.busy = false;
+    engine.shareFavoriteTreat();
   }
 });
 
@@ -269,13 +332,13 @@ engine.onChange(() => {
   const now = engine.active !== null;
   if (now !== wasEncountering) {
     wasEncountering = now;
-    fx = { sweet: null, burst: null, busy: false };
+    fx = { sweet: null, treat: false, burst: null, busy: false };
     syncPause();
     // A befriended guardian moves in straight away, as refreshGuardianRoom() did.
     if (!now) scene.refreshRoom();
   }
   renderEncounter();
-  if (now) $('encounter').querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+  if (now) $('encounter').querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
 });
 
 // ---------- chibidex ----------

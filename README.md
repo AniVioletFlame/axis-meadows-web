@@ -9,7 +9,7 @@ It runs on desktop browsers and on phones, with touch controls.
 
 - Explore the overworld: five biome islands joined by bridges.
 - Walk through tall grass to trigger wild encounters.
-- Befriend chibis with **Star Candy** or **Sweet Talk** (+20%), or wave goodbye.
+- Build persistent comfort in encounters with **Sweet Talk** (+15% per chat), **Favorite Treats** (+20%), and **Matching Buddies** (+12%), then invite chibis to join with **Star Candy** (shy responses preserve all accumulated warmth!).
 - Investigate glowing spots to find hidden chibis.
 - The **Chibidex** shows your collection, with lore, and lets you pick a buddy who follows you around.
 - Progress saves in the browser (`localStorage`).

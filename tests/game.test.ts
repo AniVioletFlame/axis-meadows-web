@@ -63,17 +63,48 @@ describe('encounters', () => {
     }
   });
 
-  it('applies the sweet-talk bonus and caps at 95%', () => {
+  it('builds persistent warmth via talking, favorite treat, and matching buddy, and preserves warmth on shy', () => {
     const dex = new Chibidex(memory());
-    const engine = new EncounterEngine(dex, seq(0.5));
-    engine.checkHiddenSpot('crystal-star-pool', 'crystalHollow'); // Hoshi, celestial 15%
+    dex.markBefriended('tsuki-moon');
+    dex.setBuddy('tsuki-moon'); // Matches Hoshi's Crystal Hollow biome (+12%)
+
+    const engine = new EncounterEngine(dex, seq(0.85, 0.70));
+    engine.checkHiddenSpot('crystal-star-pool', 'crystalHollow'); // Hoshi, celestial 15% + 12% buddy = 27%
     expect(engine.active?.id).toBe('hoshi-star');
-    expect(engine.attemptBefriend(true)).toBe(false); // 0.5 > 0.35
+    expect(engine.buddyBoostName).toBe('Tsuki');
+    expect(engine.currentBefriendChance).toBeCloseTo(0.27, 4);
+
+    engine.sweetTalk(); // +15% -> 42%
+    engine.shareFavoriteTreat(); // +20% -> 62%
+    expect(engine.currentBefriendChance).toBeCloseTo(0.62, 4);
+
+    // Early Star Candy invite rolls 0.85 > 0.62 -> shy, warmth MUST stay 0.62!
+    expect(engine.attemptBefriend()).toBe(false);
     expect(engine.result).toBe('shy');
-    const lucky = new EncounterEngine(dex, seq(0.3));
-    lucky.checkHiddenSpot('crystal-star-pool', 'crystalHollow');
-    expect(lucky.attemptBefriend(true)).toBe(true); // 0.3 <= 0.35
+    expect(engine.currentBefriendChance).toBeCloseTo(0.62, 4);
+
+    // Resume warming up & talk again (+15% -> 77%), then Star Candy invite succeeds (0.70 <= 0.77)
+    engine.resumeWarmingUp();
+    expect(engine.result).toBeNull();
+    engine.sweetTalk();
+    expect(engine.currentBefriendChance).toBeCloseTo(0.77, 4);
+    expect(engine.attemptBefriend()).toBe(true);
+    expect(engine.result).toBe('befriended');
     expect(dex.entry('hoshi-star').befriended).toBe(true);
+  });
+
+  it('caps total comfort chance at 95%', () => {
+    const dex = new Chibidex(memory());
+    const engine = new EncounterEngine(dex, seq(0.94));
+    engine.triggerDirect('aoi-current'); // Rare 35%
+    engine.sweetTalk();
+    engine.sweetTalk();
+    engine.sweetTalk(); // +45%
+    engine.shareFavoriteTreat(); // +20% -> 100% uncapped -> clamped to 95%
+    expect(engine.currentBefriendChance).toBeCloseTo(0.95, 4);
+    expect(engine.canSweetTalk).toBe(false);
+    expect(engine.canShareTreat).toBe(false);
+    expect(engine.attemptBefriend()).toBe(true);
   });
 });
 

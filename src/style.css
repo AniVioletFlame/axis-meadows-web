@@ -160,6 +160,27 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .stage .initial { width: 90px; z-index: 2; }
 @keyframes enter { from { transform: scale(0.6); opacity: 0; } }
 .charm { width: 50px; height: 50px; z-index: 3; transform: translate(40px, -35px); }
+.treat-fx { font-size: 28px; z-index: 3; transform: translate(-44px, -32px); animation: pop 0.22s ease; }
+.warmth-box {
+  margin: 8px 14px 0; padding: 10px 12px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 111, 174, 0.28);
+}
+.warmth-head { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; margin-bottom: 6px; }
+.warmth-head span { font-weight: 700; color: rgba(255, 255, 255, 0.9); }
+.warmth-head b { color: #ffe08c; font-weight: 800; }
+.warmth-track { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.warmth-fill {
+  height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, var(--purple), var(--pink), #ffd60a);
+  transition: width 0.25s cubic-bezier(0.2, 1.1, 0.3, 1);
+}
+.warmth-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.warm-pill { font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 999px; color: #fff; }
+.warm-pill.cyan { background: rgba(100, 210, 255, 0.24); }
+.warm-pill.pink { background: rgba(255, 45, 85, 0.28); }
+.warm-pill.orange { background: rgba(255, 159, 10, 0.28); }
+.action.orange { --c: #ff9f0a; }
+.warm-resume { margin-bottom: 10px; font-size: 13.5px; padding: 10px; background: rgba(255, 45, 85, 0.82); }
 .tag {
   align-self: end; z-index: 3; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; padding: 5px 12px;
   border-radius: 999px; background: rgba(30, 25, 45, 0.6); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.2);
