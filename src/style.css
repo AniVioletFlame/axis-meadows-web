@@ -597,3 +597,47 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .companion-info b { display: block; font-size: 15px; color: #fff; }
 .companion-info span { display: block; font-size: 11.5px; color: #d4b2ff; margin-bottom: 4px; }
 .companion-info p { margin: 0; font-size: 12px; line-height: 1.35; color: rgba(255, 255, 255, 0.78); }
+
+/* ---------- companion bonds ---------- */
+.bond-moment {
+  position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 30;
+  width: min(360px, calc(100% - 24px)); animation: drop 0.25s ease;
+}
+.bond-card {
+  position: relative; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 16px;
+  background: linear-gradient(160deg, rgba(40, 18, 64, 0.96), rgba(24, 16, 48, 0.96));
+  border: 1px solid rgba(217, 140, 255, 0.55); box-shadow: 0 6px 24px rgba(175, 82, 222, 0.45);
+}
+.bond-card .x { position: absolute; top: 8px; right: 10px; }
+.bond-card small { color: rgba(255, 255, 255, 0.7); font-size: 12px; }
+.bond-head { display: flex; align-items: center; gap: 10px; }
+.bond-head > div { display: flex; flex-direction: column; gap: 2px; }
+.bond-face { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: rgba(255, 255, 255, 0.08); }
+.bond-face.initial { display: grid; place-items: center; font-weight: 800; }
+.bond-tier { font-size: 12px; color: #ebd1ff; }
+.bond-tierup { font-size: 12px; font-weight: 800; color: #ffd980; }
+.bond-line { margin: 0; font-size: 14px; line-height: 1.45; color: #fff; text-wrap: pretty; }
+.bond-wish { font-size: 14px; color: #ffd980; }
+.bond-keepsake { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); }
+.bond-keepsake > span { font-size: 22px; }
+.bond-keepsake > div { display: flex; flex-direction: column; }
+.bond-panel {
+  width: 100%; text-align: left; display: flex; flex-direction: column; gap: 6px; margin-top: 6px;
+  background: rgba(175, 82, 222, 0.14); border: 1px solid rgba(217, 140, 255, 0.35); border-radius: 12px; padding: 12px 14px;
+}
+.bond-panel small { color: rgba(255, 255, 255, 0.65); font-size: 12px; }
+.bond-panel-head { display: flex; justify-content: space-between; align-items: center; }
+.bond-panel-head b { color: #ebd1ff; }
+.bond-keepsakes { display: flex; gap: 6px; }
+.bond-ks {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border-radius: 10px;
+  background: rgba(0, 0, 0, 0.3); font-size: 20px; opacity: 0.55; text-align: center;
+}
+.bond-ks.owned { opacity: 1; background: rgba(255, 217, 128, 0.12); }
+.bond-wishes { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.bond-wishes li { display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+.bond-wishes li.done b { color: #9be7a6; }
+.bond-hint { font-style: italic; }
+.bond-treat { align-self: stretch; margin-top: 4px; border: 0; border-radius: 10px; padding: 10px; font-size: 13px; font-weight: 700; color: inherit; cursor: pointer; }
+.bond-memory { margin: 0 0 10px !important; }
+.bond-memory.locked { opacity: 0.6; }

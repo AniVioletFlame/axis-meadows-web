@@ -36,6 +36,19 @@ in Wildflower Fields, which leads to the **Starfall Sanctum** and Hoshi's star a
 - **Sanctuary Heart (Us)**: Interactive overworld shrines and story scenes for **Fox, Michael & Tsuki** (*Stardust Shore — Where the Water Touches Our Shoes* and *Crystal Hollow — The Moonlit Lotus Pond* from `TSUKI-AND-FOX.md`), with one-click teleportation so you can stand there together in-world, plus the 6 **Sanctuary of the Violet Flame** master stills (`#J1`–`#J6`) and the **Violet Room Companions** (Ani/Ara, Gemi, Claudie, Tsuki).
 - **16-Piece Autotiled Paths & Ground Art**: Seamless cardinal NESW autotiled paths (`paths/path-<biome>-<state>.png`) and procedural ground flora across all five biomes.
 
+### Companion Bonds, Keepsakes & Wishes 💞
+
+Every befriended chibi now has a bond that grows from 🤝 **Acquaintance** to 💞 **Trusted** to 💜 **Soulbound**.
+
+- **Bond moments:** once a day, when your Buddy walks with you through their home biome, or when you rest together at a
+  Sanctuary Heart shrine, they share a heartfelt line (+10 bond) and hand over any keepsake the bond has earned
+  (one per tier, three per chibi).
+- **Wishes:** each chibi has three one-time wishes: visit their favorite landmark with them, rest at a shrine together,
+  and share their favorite treat (from their Chibidex page). Each wish gives +15 bond and unlocks a memory note in their
+  Chibidex page and in their Violet Archive lorebook.
+- It stays light on purpose: the three wishes plus two bond moments reach Soulbound.
+- Bonds save under their own key (`axis-meadows.bonds.v1`), so older saves keep working unchanged.
+
 The encounter rates, befriend chances, roster, map layout, collision, puzzle rules, guardian dialogue, and Violet Archive lorebooks all match the Swift game.
 
 ## Controls
@@ -69,6 +82,7 @@ GitHub Pages.
 - `src/basement.ts` – puzzles, guardian homes, visits and their saves
 - `src/encounter.ts` – encounter and befriend rules
 - `src/store.ts` – Chibidex save data & bond milestone progress
+- `src/bonds.ts`, `src/bond-lore.ts` – companion bond tiers, bond moments, keepsakes, wishes, their save and migration (see `HANDOFF-NATIVE-SWIFT.md`)
 - `src/scene.ts` – movement, camera, map transitions, teleportation, and interactions
 - `src/paint-overworld.ts`, `src/paint-rooms.ts` – drawing the islands, 16-piece autotiled paths, ground details, rooms and homes
 - `src/main.ts` – HUD, encounter card, guardian visits, Chibidex, Violet Archive, Sanctuary Heart, touch controls
