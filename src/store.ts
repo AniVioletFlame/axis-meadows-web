@@ -17,6 +17,8 @@ export interface Storage {
 }
 
 const SAVE_KEY = 'axis-meadows.chibidex.v1';
+/** A save that could not be read is moved here instead of being overwritten. */
+export const DAMAGED_KEY = `${SAVE_KEY}.damaged`;
 
 const blank = (id: string): Entry => ({
   chibiID: id, befriended: false, befriendedDate: null, encounterCount: 0, isBuddy: false, friendshipCount: 0,
@@ -24,6 +26,9 @@ const blank = (id: string): Entry => ({
 
 export class Chibidex {
   entries: Record<string, Entry> = {};
+  /** Something the player should know about their save, if anything. */
+  saveWarning: string | null = null;
+  private writesBlocked = false;
   private listeners = new Set<() => void>();
 
   constructor(private storage: Storage | null = safeLocalStorage()) {
@@ -76,7 +81,7 @@ export class Chibidex {
   giftBond(id: string, amount = 100) {
     const e = this.entries[id] ?? blank(id);
     e.befriended = true;
-    e.friendshipCount = Math.min(600, Math.max(1, e.friendshipCount + amount));
+    e.friendshipCount = Math.max(1, e.friendshipCount + Math.max(1, amount));
     if (!e.befriendedDate) e.befriendedDate = new Date().toISOString();
     this.entries[id] = e;
     this.commit();
@@ -121,18 +126,26 @@ export class Chibidex {
   }
 
   private save() {
+    if (this.writesBlocked) return;
     try {
       this.storage?.setItem(SAVE_KEY, JSON.stringify(this.entries));
     } catch {
-      /* storage may be full or blocked; the game still runs */
+      // Storage may be full or blocked; the game still runs.
+      this.saveWarning = 'Progress could not be saved. Check your browser’s storage before closing this page.';
     }
   }
 
   private load() {
+    let raw: string | null | undefined;
     try {
-      const raw = this.storage?.getItem(SAVE_KEY);
-      if (!raw) return;
+      raw = this.storage?.getItem(SAVE_KEY);
+    } catch {
+      return;
+    }
+    if (!raw) return;
+    try {
       const data = JSON.parse(raw) as Record<string, Partial<Entry>>;
+      if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error('not a Chibidex');
       for (const [id, e] of Object.entries(data)) {
         const entry = { ...blank(id), ...e, chibiID: id };
         if (entry.befriended && entry.friendshipCount <= 0) entry.friendshipCount = 1;
@@ -140,6 +153,19 @@ export class Chibidex {
       }
     } catch {
       this.entries = {};
+      this.protectDamagedSave(raw);
+    }
+  }
+
+  /** The native game never writes over a save it cannot read. Here the old one is set aside and a new one begins. */
+  private protectDamagedSave(raw: string) {
+    try {
+      // Keep the first damaged save: a later one can only hold less.
+      if (!this.storage?.getItem(DAMAGED_KEY)) this.storage?.setItem(DAMAGED_KEY, raw);
+      this.saveWarning = 'Your Chibidex could not be read, so a new one was started. The old one is kept safe in this browser.';
+    } catch {
+      this.writesBlocked = true;
+      this.saveWarning = 'Your Chibidex could not be read. It is protected, so new progress won’t be saved.';
     }
   }
 }

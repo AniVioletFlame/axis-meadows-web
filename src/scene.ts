@@ -12,6 +12,7 @@ import {
   residentReaction, roomGround, type Effect,
 } from './paint-rooms';
 import { HOME_PROPS, PUZZLES, ROOM_SPAWN, currentHome, roomNodes, roomSize, type RoomNode } from './rooms';
+import { STRIDE, chimeSound, footingAt, runeSound, stepSound, type Sound } from './sound-map';
 import type { Chibidex } from './store';
 import {
   COLS, GRASS_TILES, PLAYER_SPEED, PLAYER_START, ROWS, SCENERY, SPOTS, TILE, WORLD_H, biomeAt, facingFor, isWalkable, key,
@@ -30,12 +31,14 @@ export interface SceneHooks {
   onSpot(spot: Spot): void;
   promptFor(spot: Spot): string;
   onPrompt(text: string | null): void;
+  /** Called on every new island tile, as onBiomeChanged was. */
   onBiome(biome: Biome): void;
   onMapChanged(map: ActiveMap): void;
   /** Arrived in a befriended guardian's home, after the fade or after an encounter. */
   onHomeEntered(): void;
   /** The player visits the guardian at home. */
   onResident(): void;
+  onSound(sound: Sound): void;
 }
 
 type Point = { x: number; y: number };
@@ -44,6 +47,7 @@ export class GameScene {
   map: ActiveMap = 'overworld';
   player: Point = { ...PLAYER_START };
   stick = { x: 0, y: 0 };
+  /** The touch Run button. Shift is tracked on its own. */
   sprint = false;
   paused = false;
 
@@ -71,7 +75,6 @@ export class GameScene {
   private moving = false;
   private walkTime = 0;
   private lastTile = -1;
-  private lastBiome: Biome | null = null;
   private lastRune: number | null = null;
   private trail: Point[] = [];
   private buddyPos: Point = { x: PLAYER_START.x - 24, y: PLAYER_START.y };
@@ -81,6 +84,9 @@ export class GameScene {
   private lastPrompt: string | null = '';
   private lastInteract = 0;
   private keys = new Set<string>();
+  private shift = false;
+  private stride = 0;
+  private stepVariant = 0;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -140,10 +146,7 @@ export class GameScene {
       this.buddyPos = { x: spawn.x - 24, y: spawn.y };
       this.trail = [];
       const b = biomeAt(col, row);
-      if (b) {
-        this.lastBiome = b;
-        this.hooks.onBiome(b);
-      }
+      if (b) this.hooks.onBiome(b);
     }
   }
 
@@ -156,6 +159,14 @@ export class GameScene {
     this.paused = false;
     this.keys.clear();
     this.moving = false;
+  }
+  /** Forget everything held. The releases go elsewhere once the page loses focus. */
+  releaseControls() {
+    this.shift = false;
+    this.stopInput();
+  }
+  private get running() {
+    return this.sprint || this.shift;
   }
   private stopInput() {
     this.keys.clear();
@@ -226,25 +237,49 @@ export class GameScene {
       case 'rune':
         if (this.lastRune !== n.index) {
           this.lastRune = n.index;
-          b.stepOnRune(n.index);
+          this.stepOnRune(n.index);
         }
         break;
       case 'ladder':
         this.transitionTo('overworld', this.overworldPos);
         break;
-      case 'valve':
-        this.celebrate('nami', b.turnValve(n.index));
+      case 'valve': {
+        const done = b.turnValve(n.index);
+        this.hooks.onSound(done ? 'solved' : 'valve');
+        this.celebrate('nami', done);
         break;
-      case 'brazier':
-        this.celebrate('akane', b.lightBrazier(n.index));
+      }
+      case 'brazier': {
+        const done = b.lightBrazier(n.index);
+        this.hooks.onSound('brazier');
+        if (done) this.hooks.onSound('solved');
+        this.celebrate('akane', done);
         break;
-      case 'chime':
-        this.celebrate('tsuki', b.strikeChime(n.index));
+      }
+      case 'chime': {
+        const before = b.chimes.length;
+        const done = b.strikeChime(n.index);
+        this.soundNote(chimeSound(n.index), done, b.chimes.length < before);
+        this.celebrate('tsuki', done);
         break;
+      }
       case 'altar':
         b.onGuardianAwakened?.(SUPREME_CELESTIAL);
         break;
     }
+  }
+
+  private stepOnRune(index: number) {
+    const before = this.basement.runes.length;
+    const done = this.basement.stepOnRune(index);
+    this.soundNote(runeSound(index), done, this.basement.runes.length < before);
+  }
+
+  /** A note of a melody puzzle, then the fanfare or the sigh that answers it. */
+  private soundNote(note: Sound, done: boolean, broken: boolean) {
+    this.hooks.onSound(note);
+    if (done) this.hooks.onSound('solved');
+    if (broken) this.hooks.onSound('dim');
   }
 
   /** Puzzle pieces stir the home's furnishings once the guardian lives there. */
@@ -259,6 +294,7 @@ export class GameScene {
 
   transitionTo(target: ActiveMap, spawn: Point) {
     if (this.fade) return;
+    this.hooks.onSound('door');
     this.stopInput();
     this.fade = { start: this.now, target, spawn: { ...spawn }, switched: false };
   }
@@ -313,6 +349,13 @@ export class GameScene {
   private bindInput() {
     const moveKeys = new Set(['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's']);
     window.addEventListener('keydown', (e) => {
+      // Read Shift from every key press, so it cannot stick when its release goes to another app.
+      this.shift = e.shiftKey;
+      // Browsers report no release for keys held with Command, and shortcuts are not moves.
+      if (e.metaKey || e.ctrlKey || e.altKey) {
+        this.keys.clear();
+        return;
+      }
       const k = e.key.toLowerCase();
       // Let Space/Enter press a focused button (encounter actions, dialogue, tabs) instead of investigating.
       if ((k === ' ' || k === 'enter') && e.target instanceof HTMLElement && e.target.closest('button')) return;
@@ -324,7 +367,6 @@ export class GameScene {
         }
         return;
       }
-      if (k === 'shift') this.sprint = true;
       if (this.paused || this.fade) return;
       if (moveKeys.has(k)) {
         e.preventDefault();
@@ -332,14 +374,10 @@ export class GameScene {
       }
     });
     window.addEventListener('keyup', (e) => {
-      const k = e.key.toLowerCase();
-      this.keys.delete(k);
-      if (k === 'shift') this.sprint = false;
+      this.shift = e.shiftKey;
+      this.keys.delete(e.key.toLowerCase());
     });
-    window.addEventListener('blur', () => {
-      this.keys.clear();
-      this.sprint = false;
-    });
+    window.addEventListener('blur', () => this.releaseControls());
     // Click or tap the guardian at home to visit, as mouseDown/touchesEnded did.
     this.canvas.addEventListener('pointerup', (e) => {
       if (this.paused || this.fade) return;
@@ -399,8 +437,9 @@ export class GameScene {
 
     if (moving) {
       this.walkTime += dt;
+      const from = { ...this.player };
       const { cols, rows } = this.size();
-      const speed = PLAYER_SPEED * (this.sprint ? 1.7 : 1) * dt;
+      const speed = PLAYER_SPEED * (this.running ? 1.7 : 1) * dt;
       const nx = Math.min(Math.max(this.player.x + (dx / len) * speed, TILE), (cols - 1) * TILE);
       const ny = Math.min(Math.max(this.player.y + (dy / len) * speed, TILE), (rows - 1) * TILE);
       if (this.map === 'overworld') {
@@ -411,6 +450,8 @@ export class GameScene {
         this.player = { x: nx, y: ny };
       }
 
+      this.countStride(Math.hypot(this.player.x - from.x, this.player.y - from.y));
+
       this.trail.push({ ...this.player });
       if (this.trail.length > 12) this.buddyPos = this.trail.shift()!;
 
@@ -420,16 +461,22 @@ export class GameScene {
     this.updatePrompt();
   }
 
+  /** Footsteps follow the distance really walked, so they quicken when running and stop against a wall. */
+  private countStride(distance: number) {
+    this.stride += distance;
+    if (this.stride < STRIDE) return;
+    this.stride = 0;
+    this.stepVariant += 1;
+    this.hooks.onSound(stepSound(footingAt(this.player.x, this.player.y, this.map), this.stepVariant));
+  }
+
   private checkTile() {
     const col = Math.floor(this.player.x / TILE), row = Math.floor(this.player.y / TILE);
     const k = key(col, row);
     if (k === this.lastTile) return;
     this.lastTile = k;
     const biome = biomeAt(col, row);
-    if (biome && biome !== this.lastBiome) {
-      this.lastBiome = biome;
-      this.hooks.onBiome(biome);
-    }
+    if (biome) this.hooks.onBiome(biome);
     const grass = GRASS_TILES.get(k);
     if (grass) this.hooks.onGrassStep(grass);
   }
@@ -440,7 +487,7 @@ export class GameScene {
       if (n.kind !== 'rune' || Math.hypot(this.player.x - n.x, this.player.y - n.y) >= 24) continue;
       if (this.lastRune !== n.index) {
         this.lastRune = n.index;
-        this.basement.stepOnRune(n.index);
+        this.stepOnRune(n.index);
       }
       return;
     }
@@ -576,7 +623,7 @@ export class GameScene {
     g.beginPath();
     g.ellipse(p.x, -(p.y + 2), 13, 5, 0, 0, Math.PI * 2);
     g.fill();
-    const frameDur = this.sprint ? 0.11 : 0.16;
+    const frameDur = this.running ? 0.11 : 0.16;
     const frame = this.moving ? (Math.floor(this.walkTime / frameDur) % 4) + 1 : 1;
     const dir = PLAYER_DIR[this.facing];
     const tex = img(paths.player(dir, frame)) ?? img(paths.player(dir, 1));

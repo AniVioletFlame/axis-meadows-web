@@ -24,7 +24,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 #night {
   position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.2s ease;
-  background: linear-gradient(rgba(13, 18, 61, 0.48), rgba(31, 41, 97, 0.28));
+  background: linear-gradient(rgba(20, 26, 66, 0.22), rgba(31, 38, 89, 0.14));
 }
 #night.on { opacity: 1; }
 
@@ -51,12 +51,25 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #crests { border: 1px solid rgba(255, 255, 255, 0.2); gap: 4px; font-size: 13px; }
 #crests.unlocked { background: rgba(175, 82, 222, 0.75); border-color: var(--gold); color: var(--gold); }
 #buddy-chip { padding-block: 5px; }
+.mute { position: relative; border: 0; pointer-events: auto; padding: 7px 10px; touch-action: manipulation; }
+/* A finger-sized target around a small button. */
+.mute::before { content: ''; position: absolute; inset: -7px -4px; }
+.mute .slash { display: none; }
+.mute.off { color: rgba(255, 255, 255, 0.6); }
+.mute.off .waves { display: none; }
+.mute.off .slash { display: inline; }
+.save-warning {
+  position: absolute; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 30;
+  width: max-content; max-width: calc(100% - 24px); padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(255, 214, 10, 0.5);
+  background: rgba(30, 24, 44, 0.97); font-size: 13px; line-height: 1.4; text-align: left;
+}
+.save-warning b { color: var(--gold); margin-left: 6px; }
 
 .prompt {
   position: absolute; left: 50%; top: calc(50% + 130px); transform: translate(-50%, -50%);
   min-width: 220px; padding: 7px 16px; text-align: center; border-radius: 10px;
   background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255, 255, 255, 0.3);
-  font-weight: 800; font-size: 14px; white-space: nowrap; pointer-events: none; animation: fade 0.15s ease;
+  font-weight: 800; font-size: 14px; white-space: nowrap; pointer-events: none; animation: fade 0.15s ease; z-index: 1;
 }
 .toast {
   position: absolute; left: 50%; top: calc(120px + env(safe-area-inset-top)); transform: translateX(-50%);
@@ -65,6 +78,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   box-shadow: 0 3px 8px rgba(175, 82, 222, 0.5); font-size: 13px; font-weight: 600; pointer-events: none;
   animation: drop 0.25s ease;
 }
+/* Above every tab and card: sharing a treat answers from inside the Chibidex. */
+.toast.over { z-index: 20; }
 .keys-hint {
   position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); white-space: nowrap;
   font-size: 12px; color: rgba(255, 255, 255, 0.55); background: rgba(0, 0, 0, 0.45); padding: 5px 12px; border-radius: 999px;
@@ -640,4 +655,5 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bond-hint { font-style: italic; }
 .bond-treat { align-self: stretch; margin-top: 4px; border: 0; border-radius: 10px; padding: 10px; font-size: 13px; font-weight: 700; color: inherit; cursor: pointer; }
 .bond-memory { margin: 0 0 10px !important; }
-.bond-memory.locked { opacity: 0.6; }
+.bond-memory.locked { color: rgba(255, 255, 255, 0.6); }
+.bond-memory.locked b { color: rgba(255, 255, 255, 0.75); }

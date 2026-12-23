@@ -5,12 +5,14 @@ import {
 } from './archive';
 import { BIOME, ELEMENT, ELEMENTS, RARITY, ROSTER, byID, type Biome, type Chibi, type Element } from './data';
 import { assetURL, paths } from './assets';
+import { GameAudio } from './audio';
 import { BASEMENT, BASEMENT_TYPES, BasementEngine, HOME, isBasement, isLastPage, mapName, visitLine, type HomeID } from './basement';
 import { Chibidex, safeLocalStorage } from './store';
 import { BondBook, TIER_INFO, bondPanel, type ResonanceResult, type WishResult } from './bonds';
 import { EncounterEngine } from './encounter';
 import { currentHome } from './rooms';
 import { GameScene } from './scene';
+import { trackFor } from './sound-map';
 import { SPOTS, type Spot } from './world';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -33,6 +35,7 @@ const basement = new BasementEngine(storage);
 basement.onGuardianAwakened = (id) => engine.triggerDirect(id);
 const befriended = (id: string) => dex.entry(id).befriended;
 const bonds = new BondBook(befriended, storage);
+const audio = new GameAudio({ storage, url: (name) => assetURL(`audio/${name}.m4a`) });
 const spotLabel = (id: string) => SPOTS.find((s) => s.id === id)?.label ?? id;
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const night = matchMedia('(prefers-color-scheme: dark)');
@@ -62,6 +65,7 @@ let bondTimer = 0;
 
 function queueBond(note: BondNote) {
   bondQueue.push(note);
+  audio.play((note.kind === 'moment' ? note.moment : note.wish).tierUp ? 'bond-up' : 'bond');
   if (bondQueue.length === 1) renderBondMoment();
 }
 
@@ -121,9 +125,13 @@ $('bond-moment').addEventListener('click', (e) => {
 const scene = new GameScene($<HTMLCanvasElement>('game'), {
   onGrassStep: (biome) => engine.stepTaken(biome),
   onBiome: (biome) => {
-    biomeDesc = BIOME[biome].description;
-    currentBiome = biome;
-    renderHUD();
+    if (biome !== currentBiome) {
+      biomeDesc = BIOME[biome].description;
+      currentBiome = biome;
+      renderHUD();
+      updateMusic();
+    }
+    // Asked on every tile, so a new day's moment also comes to a walk that is already under way.
     tryBondMoment({ biome });
   },
   promptFor: (s: Spot) =>
@@ -142,6 +150,7 @@ const scene = new GameScene($<HTMLCanvasElement>('game'), {
     if (s.portal === 'starfall') {
       toast(`The old well is sealed. Befriend the four guardians to gather Celestial Crests (${dex.crestCount}/4).`);
     } else if (s.id === 'meadow-violet-archive') {
+      archiveMode = 'lorebooks';
       setTab('archive');
     } else if (SANCTUARY_SCENE_BY_ID[s.id]) {
       openSanctuaryModal(SANCTUARY_SCENE_BY_ID[s.id]);
@@ -151,12 +160,44 @@ const scene = new GameScene($<HTMLCanvasElement>('game'), {
   },
   onMapChanged: () => {
     $('toast').hidden = true;
+    updateMusic();
     renderHUD();
     renderBanner();
   },
   onHomeEntered: () => basement.beginGuardianVisit(true),
   onResident: () => basement.beginGuardianVisit(),
+  onSound: (s) => audio.play(s),
 }, basement, dex);
+
+// ---------- sound ----------
+
+function updateMusic() {
+  audio.setMusic(trackFor(scene.map, currentBiome ?? 'wildflowerFields'));
+}
+
+function renderMute() {
+  const b = $('mute');
+  b.classList.toggle('off', audio.muted);
+  b.setAttribute('aria-label', audio.muted ? 'Turn sound on' : 'Mute');
+  b.title = isTouch ? '' : audio.muted ? 'Turn sound on (M)' : 'Mute (M)';
+}
+audio.onChange(renderMute);
+$('mute').addEventListener('click', () => {
+  audio.toggleMuted();
+  $('mute').blur(); // keep Space/Enter free for the game
+});
+
+// Browsers allow sound only after a tap or key press; which of these counts differs between them.
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const) {
+  window.addEventListener(type, () => audio.unlock(), { capture: true, passive: true });
+}
+window.addEventListener('blur', () => audio.setAway(true));
+window.addEventListener('focus', () => audio.setAway(false));
+window.addEventListener('pagehide', () => audio.setAway(true));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) scene.releaseControls();
+  audio.setAway(document.hidden);
+});
 
 function renderHUD() {
   const map = scene.map;
@@ -251,7 +292,11 @@ $('visit').addEventListener('click', (e) => {
   }
 });
 
+let heardPage: number | undefined;
 basement.onChange(() => {
+  const page = basement.visit?.page;
+  if (page !== undefined && page !== heardPage) audio.play('tap');
+  heardPage = page;
   renderHUD();
   renderBanner();
   renderVisit();
@@ -399,6 +444,17 @@ async function afterAttempt(ok: boolean) {
   }
   fx.burst = null;
 }
+
+// Encounter sounds follow what changed, as OverworldSound did.
+let heard = { id: null as string | null, talks: 0, treat: false, result: engine.result };
+engine.onChange(() => {
+  const now = { id: engine.active?.id ?? null, talks: engine.talkCount, treat: engine.treatShared, result: engine.result };
+  if (now.id && now.id !== heard.id) audio.play('appear');
+  if (now.talks > heard.talks) audio.play('talk');
+  if (now.treat && !heard.treat) audio.play('treat');
+  if (now.result && now.result !== heard.result) audio.play(now.result === 'befriended' ? 'befriend' : 'shy');
+  heard = now;
+});
 
 let wasEncountering = false;
 engine.onChange(() => {
@@ -985,6 +1041,7 @@ function syncPause() {
 }
 
 function setTab(next: 'world' | 'dex' | 'archive') {
+  if (next !== tab) audio.play('tap');
   tab = next;
   $('world').hidden = next !== 'world';
   $('dex').hidden = next !== 'dex';
@@ -1005,6 +1062,10 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('.tabs button')) {
 
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
+  if (k === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (!e.repeat) audio.toggleMuted();
+    return;
+  }
   // E, Space or Enter turn the page of a guardian visit, but not the key press that opened it.
   if (basement.visit && tab === 'world' && e.timeStamp > visitOpenedAt) {
     const onButton = e.target instanceof HTMLElement && e.target.closest('button');
@@ -1081,7 +1142,22 @@ function setupTouch() {
 
 // ---------- boot ----------
 
+/** Shown only when a save could not be read or written. */
+let dismissedWarning: string | null = null;
+function renderSaveWarning() {
+  $('save-warning').hidden = !dex.saveWarning || dex.saveWarning === dismissedWarning;
+  $('save-warning-text').textContent = dex.saveWarning ?? '';
+}
+$('save-warning').addEventListener('click', () => {
+  dismissedWarning = dex.saveWarning;
+  renderSaveWarning();
+});
+dex.onChange(renderSaveWarning);
+
 if (isTouch) setupTouch();
+renderMute();
+renderSaveWarning();
+updateMusic();
 reconcileGuardians();
 renderHUD();
 renderDex();
@@ -1089,4 +1165,4 @@ scene.start();
 scene.init().then(() => $('loading').remove());
 
 // Exposed for debugging in the browser console.
-Object.assign(window, { axis: { dex, engine, scene, basement } });
+Object.assign(window, { axis: { dex, engine, scene, basement, bonds, audio } });

@@ -12,7 +12,9 @@ It runs on desktop browsers and on phones, with touch controls.
 - Build persistent comfort in encounters with **Sweet Talk** (+15% per chat), **Favorite Treats** (+20%), and **Matching Buddies** (+12%), then invite chibis to join with **Star Candy** (shy responses preserve all accumulated warmth!).
 - Investigate glowing spots to find hidden chibis.
 - The **Chibidex** shows your collection, with lore, and lets you pick a buddy who follows you around.
-- Progress saves in the browser (`localStorage`).
+- Progress saves in the browser (`localStorage`). A save that cannot be read is set aside, never overwritten.
+- **Music and sound**: a song for each island, a lullaby for the guardian homes, a theme for the Starfall Sanctum, and
+  29 effects, from footsteps on grass, wood and stone to Tsuki's chimes. It starts with your first tap or key press.
 
 ### Guardian basements
 
@@ -57,6 +59,7 @@ The encounter rates, befriend chances, roster, map layout, collision, puzzle rul
 |---|---|---|
 | Move | WASD or arrow keys | Left stick |
 | Run | Shift | Hold **B** |
+| Mute | M, or the speaker button | Speaker button |
 | Investigate, use, talk | E, Space or Enter | **A**, or tap a guardian at home |
 
 ## Develop
@@ -81,9 +84,11 @@ GitHub Pages.
 - `src/rooms.ts` – basement and Starfall Sanctum layouts
 - `src/basement.ts` – puzzles, guardian homes, visits and their saves
 - `src/encounter.ts` – encounter and befriend rules
+- `src/sound-map.ts`, `src/audio.ts` – which sound plays where, and the player (crossfades, gapless loops, mute)
 - `src/store.ts` – Chibidex save data & bond milestone progress
 - `src/bonds.ts`, `src/bond-lore.ts` – companion bond tiers, bond moments, keepsakes, wishes, their save and migration (see `HANDOFF-NATIVE-SWIFT.md`)
 - `src/scene.ts` – movement, camera, map transitions, teleportation, and interactions
 - `src/paint-overworld.ts`, `src/paint-rooms.ts` – drawing the islands, 16-piece autotiled paths, ground details, rooms and homes
 - `src/main.ts` – HUD, encounter card, guardian visits, Chibidex, Violet Archive, Sanctuary Heart, touch controls
+- `public/assets/audio/` – songs and effects, copied as they are from the native game (made there by `tools/generate_sounds.swift`)
 - `public/assets/` – art, 85 directional path autotiles, 108 web-optimised lorebook stills, and 6 Sanctuary of the Violet Flame stills
