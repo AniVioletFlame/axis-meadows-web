@@ -3,14 +3,17 @@ import {
   ARCHIVE_BY_ID, ARCHIVE_ENTRIES, SANCTUARY_SCENES, SANCTUARY_SCENE_BY_ID, SANCTUARY_STILLS, VIOLET_COMPANIONS,
   type SanctuaryScene,
 } from './archive';
-import { BIOME, ELEMENT, ELEMENTS, RARITY, ROSTER, byID, type Chibi, type Element } from './data';
+import { BIOME, ELEMENT, ELEMENTS, RARITY, ROSTER, byID, type Biome, type Chibi, type Element } from './data';
 import { assetURL, paths } from './assets';
+import { GameAudio } from './audio';
 import { BASEMENT, BASEMENT_TYPES, BasementEngine, HOME, isBasement, isLastPage, mapName, visitLine, type HomeID } from './basement';
 import { Chibidex, safeLocalStorage } from './store';
+import { BondBook, TIER_INFO, bondPanel, type ResonanceResult, type WishResult } from './bonds';
 import { EncounterEngine } from './encounter';
 import { currentHome } from './rooms';
 import { GameScene } from './scene';
-import type { Spot } from './world';
+import { trackFor } from './sound-map';
+import { SPOTS, type Spot } from './world';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -31,6 +34,9 @@ const engine = new EncounterEngine(dex);
 const basement = new BasementEngine(storage);
 basement.onGuardianAwakened = (id) => engine.triggerDirect(id);
 const befriended = (id: string) => dex.entry(id).befriended;
+const bonds = new BondBook(befriended, storage);
+const audio = new GameAudio({ storage, url: (name) => assetURL(`audio/${name}.m4a`) });
+const spotLabel = (id: string) => SPOTS.find((s) => s.id === id)?.label ?? id;
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const night = matchMedia('(prefers-color-scheme: dark)');
 
@@ -38,6 +44,7 @@ let tab: 'world' | 'dex' | 'archive' = 'world';
 let detailOpen = false;
 let activeSanctuaryScene: SanctuaryScene | null = null;
 let biomeDesc = BIOME.wildflowerFields.description;
+let currentBiome: Biome | null = null;
 
 // ---------- world ----------
 
@@ -50,11 +57,82 @@ function toast(text: string) {
   toastTimer = window.setTimeout(() => (t.hidden = true), 2800);
 }
 
+// ---------- companion bond moments ----------
+
+type BondNote = { kind: 'moment'; moment: ResonanceResult } | { kind: 'wish'; wish: WishResult };
+const bondQueue: BondNote[] = [];
+let bondTimer = 0;
+
+function queueBond(note: BondNote) {
+  bondQueue.push(note);
+  audio.play((note.kind === 'moment' ? note.moment : note.wish).tierUp ? 'bond-up' : 'bond');
+  if (bondQueue.length === 1) renderBondMoment();
+}
+
+/** A bond moment with the current Buddy, when walking their home biome or resting at a shrine. */
+function tryBondMoment(at: { biome?: Biome | null; spotID?: string | null }) {
+  if (scene.map !== 'overworld') return;
+  const moment = bonds.resonate(dex.buddy?.chibiID, at);
+  if (moment) queueBond({ kind: 'moment', moment });
+}
+
+function dismissBond() {
+  bondQueue.shift();
+  renderBondMoment();
+}
+
+function renderBondMoment() {
+  const el = $('bond-moment');
+  clearTimeout(bondTimer);
+  const note = bondQueue[0];
+  el.hidden = !note;
+  if (!note) return;
+  const id = note.kind === 'moment' ? note.moment.chibiID : note.wish.chibiID;
+  const c = byID(id)!;
+  const tier = note.kind === 'moment' ? note.moment.tier : note.wish.tier;
+  const tierUp = note.kind === 'moment' ? note.moment.tierUp : note.wish.tierUp;
+  const tierTag = tierUp
+    ? `<span class="bond-tierup">${TIER_INFO[tier].emoji} Now ${TIER_INFO[tier].name}!</span>`
+    : `<span class="bond-tier">${TIER_INFO[tier].emoji} ${TIER_INFO[tier].name}</span>`;
+  let body = '';
+  if (note.kind === 'moment') {
+    const m = note.moment;
+    const where = m.where === 'home' ? `in ${BIOME[c.biome].name}` : 'at the shrine';
+    body = `
+      <small>Bond moment with ${esc(c.name)} ${where} · +10 bond</small>
+      <p class="bond-line">“${esc(m.line)}”</p>
+      ${m.newKeepsakes.map((k) => `<div class="bond-keepsake"><span>${k.emoji}</span><div><b>Keepsake: ${esc(k.name)}</b><small>${esc(k.blessing)}</small></div></div>`).join('')}`;
+  } else {
+    const w = note.wish;
+    body = `
+      <small>${esc(c.name)}'s wish granted · +15 bond</small>
+      <b class="bond-wish">✨ ${esc(w.title)}</b>
+      <p class="bond-line">${esc(w.memory)}</p>
+      <small class="bond-saved">New memory saved in ${esc(c.name)}'s lorebook.</small>`;
+  }
+  el.innerHTML = `
+    <div class="bond-card" role="status">
+      <button class="x" data-act="bond-close" aria-label="Close">✕</button>
+      <div class="bond-head">${portraitImg(c, 'bond-face')}<div><b>${esc(c.name)}</b>${tierTag}</div></div>
+      ${body}
+    </div>`;
+  bondTimer = window.setTimeout(dismissBond, 9000);
+}
+$('bond-moment').addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('[data-act="bond-close"]')) dismissBond();
+});
+
 const scene = new GameScene($<HTMLCanvasElement>('game'), {
   onGrassStep: (biome) => engine.stepTaken(biome),
   onBiome: (biome) => {
-    biomeDesc = BIOME[biome].description;
-    renderHUD();
+    if (biome !== currentBiome) {
+      biomeDesc = BIOME[biome].description;
+      currentBiome = biome;
+      renderHUD();
+      updateMusic();
+    }
+    // Asked on every tile, so a new day's moment also comes to a walk that is already under way.
+    tryBondMoment({ biome });
   },
   promptFor: (s: Spot) =>
     s.portal === 'starfall' && !dex.starfallUnlocked ? `Sealed (${dex.crestCount}/4 Crests)` :
@@ -66,9 +144,13 @@ const scene = new GameScene($<HTMLCanvasElement>('game'), {
     if (text) p.textContent = `${isTouch ? 'A' : 'E'}  ·  ${text}`;
   },
   onSpot: (s) => {
+    const wish = bonds.visitSpot(dex.buddy?.chibiID, s.id);
+    if (wish) queueBond({ kind: 'wish', wish });
+    tryBondMoment({ spotID: s.id });
     if (s.portal === 'starfall') {
       toast(`The old well is sealed. Befriend the four guardians to gather Celestial Crests (${dex.crestCount}/4).`);
     } else if (s.id === 'meadow-violet-archive') {
+      archiveMode = 'lorebooks';
       setTab('archive');
     } else if (SANCTUARY_SCENE_BY_ID[s.id]) {
       openSanctuaryModal(SANCTUARY_SCENE_BY_ID[s.id]);
@@ -78,12 +160,44 @@ const scene = new GameScene($<HTMLCanvasElement>('game'), {
   },
   onMapChanged: () => {
     $('toast').hidden = true;
+    updateMusic();
     renderHUD();
     renderBanner();
   },
   onHomeEntered: () => basement.beginGuardianVisit(true),
   onResident: () => basement.beginGuardianVisit(),
+  onSound: (s) => audio.play(s),
 }, basement, dex);
+
+// ---------- sound ----------
+
+function updateMusic() {
+  audio.setMusic(trackFor(scene.map, currentBiome ?? 'wildflowerFields'));
+}
+
+function renderMute() {
+  const b = $('mute');
+  b.classList.toggle('off', audio.muted);
+  b.setAttribute('aria-label', audio.muted ? 'Turn sound on' : 'Mute');
+  b.title = isTouch ? '' : audio.muted ? 'Turn sound on (M)' : 'Mute (M)';
+}
+audio.onChange(renderMute);
+$('mute').addEventListener('click', () => {
+  audio.toggleMuted();
+  $('mute').blur(); // keep Space/Enter free for the game
+});
+
+// Browsers allow sound only after a tap or key press; which of these counts differs between them.
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const) {
+  window.addEventListener(type, () => audio.unlock(), { capture: true, passive: true });
+}
+window.addEventListener('blur', () => audio.setAway(true));
+window.addEventListener('focus', () => audio.setAway(false));
+window.addEventListener('pagehide', () => audio.setAway(true));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) scene.releaseControls();
+  audio.setAway(document.hidden);
+});
 
 function renderHUD() {
   const map = scene.map;
@@ -178,7 +292,11 @@ $('visit').addEventListener('click', (e) => {
   }
 });
 
+let heardPage: number | undefined;
 basement.onChange(() => {
+  const page = basement.visit?.page;
+  if (page !== undefined && page !== heardPage) audio.play('tap');
+  heardPage = page;
   renderHUD();
   renderBanner();
   renderVisit();
@@ -327,6 +445,17 @@ async function afterAttempt(ok: boolean) {
   fx.burst = null;
 }
 
+// Encounter sounds follow what changed, as OverworldSound did.
+let heard = { id: null as string | null, talks: 0, treat: false, result: engine.result };
+engine.onChange(() => {
+  const now = { id: engine.active?.id ?? null, talks: engine.talkCount, treat: engine.treatShared, result: engine.result };
+  if (now.id && now.id !== heard.id) audio.play('appear');
+  if (now.talks > heard.talks) audio.play('talk');
+  if (now.treat && !heard.treat) audio.play('treat');
+  if (now.result && now.result !== heard.result) audio.play(now.result === 'befriended' ? 'befriend' : 'shy');
+  heard = now;
+});
+
 let wasEncountering = false;
 engine.onChange(() => {
   const now = engine.active !== null;
@@ -388,7 +517,29 @@ function renderDetail() {
         ${e.encounterCount > 1 ? `<small>Encountered ${e.encounterCount} times</small>` : ''}
       </div>
       ${date ? `<small class="date">Befriended on ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</small>` : ''}
+      ${e.befriended ? bondSectionHTML(c) : ''}
       <button class="cta ${e.isBuddy ? 'is-buddy' : ''}" data-act="buddy">${e.isBuddy ? '♥ Current Buddy ✨' : '♡ Set as Buddy'}</button>
+    </div>`;
+}
+
+/** Bond tier, keepsakes and wishes for the Chibidex detail card. */
+function bondSectionHTML(c: Chibi) {
+  const p = bondPanel(bonds, c.id, spotLabel);
+  if (!p) return '';
+  return `
+    <div class="bond-panel">
+      <div class="bond-panel-head"><b>${esc(p.tierLabel)}</b><small>${p.points} bond</small></div>
+      <div class="progress-track"><div class="progress-fill" style="width:${p.progressPercent}%"></div></div>
+      <small>${esc(p.progressText)}</small>
+      <div class="bond-keepsakes">${p.keepsakes.map((k) => `
+        <span class="bond-ks ${k.owned ? 'owned' : ''}" title="${esc(k.owned ? `${k.name}: ${k.blessing}` : `Earned at ${TIER_INFO[k.tier].name}`)}">
+          ${k.owned ? k.emoji : '🔒'}<small>${esc(k.owned ? k.name : TIER_INFO[k.tier].name)}</small>
+        </span>`).join('')}</div>
+      <ul class="bond-wishes">${p.wishes.map((w) => `
+        <li class="${w.done ? 'done' : ''}"><b>${w.done ? '✅' : '💭'} ${esc(w.title)}</b>${w.done ? '' : `<small>${esc(w.hint)}</small>`}</li>`).join('')}
+      </ul>
+      <small class="bond-hint">${esc(p.resonanceHint)}</small>
+      <button class="soft bond-treat" data-act="share-treat">🍯 Share ${esc(c.name)}'s favorite treat</button>
     </div>`;
 }
 
@@ -406,6 +557,10 @@ $('dex-detail').addEventListener('click', (e) => {
     renderDetail();
   } else if (act === 'buddy' && detailID && !dex.entry(detailID).isBuddy) {
     dex.setBuddy(detailID);
+  } else if (act === 'share-treat' && detailID) {
+    const r = bonds.shareTreat(detailID);
+    if (r?.wish) queueBond({ kind: 'wish', wish: r.wish });
+    else if (r) toast(`🍯 ${r.line}`);
   }
 });
 
@@ -418,6 +573,11 @@ function reconcileGuardians() {
   guardianKey = k;
   basement.reconcileBefriendedGuardians(ids);
 }
+
+bonds.onChange(() => {
+  if (detailOpen) renderDetail();
+  if (archiveEntryID) renderArchiveDetail();
+});
 
 dex.onChange(() => {
   reconcileGuardians();
@@ -560,7 +720,8 @@ function renderArchiveDetail() {
       <div class="lore-box">
         <h3>📖 Chibidex Lorebook Archive</h3>
         <p>${esc(c.loreSnippet)}</p>
-      </div>`;
+      </div>
+      ${bondMemoriesHTML(c)}`;
   } else {
     bodyHTML = `<div class="stills-grid">${entry.stills.map((st) => {
       const isUnlocked = archivistVision || count >= st.requiredFriendship;
@@ -617,6 +778,19 @@ function renderArchiveDetail() {
         <button class="lb-tab ${lorebookTab === 'gallery' ? 'active' : ''}" data-lb-tab="gallery">🖼️ Still Gallery (6)</button>
       </div>
       <div class="lorebook-body">${bodyHTML}</div>
+    </div>`;
+}
+
+/** Lore memory notes unlocked by granting a chibi's wishes. */
+function bondMemoriesHTML(c: Chibi) {
+  const p = bondPanel(bonds, c.id, spotLabel);
+  if (!p) return '';
+  return `
+    <div class="lore-box">
+      <h3>💞 Bond Memories · ${esc(p.tierLabel)}</h3>
+      ${p.memories.map((m) => m.text
+        ? `<p class="bond-memory"><b>${esc(m.title)}</b><br>${esc(m.text)}</p>`
+        : `<p class="bond-memory locked"><b>🔒 ${esc(m.title)}</b><br><small>Grant this wish to unlock the memory.</small></p>`).join('')}
     </div>`;
 }
 
@@ -867,6 +1041,7 @@ function syncPause() {
 }
 
 function setTab(next: 'world' | 'dex' | 'archive') {
+  if (next !== tab) audio.play('tap');
   tab = next;
   $('world').hidden = next !== 'world';
   $('dex').hidden = next !== 'dex';
@@ -875,6 +1050,8 @@ function setTab(next: 'world' | 'dex' | 'archive') {
   syncPause();
   if (next === 'dex') renderDex();
   if (next === 'archive') renderArchive();
+  // Choosing a Buddy in the Chibidex while standing in their home biome starts a bond moment on return.
+  if (next === 'world') tryBondMoment({ biome: currentBiome });
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>('.tabs button')) {
   b.addEventListener('click', () => {
@@ -885,6 +1062,10 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('.tabs button')) {
 
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
+  if (k === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (!e.repeat) audio.toggleMuted();
+    return;
+  }
   // E, Space or Enter turn the page of a guardian visit, but not the key press that opened it.
   if (basement.visit && tab === 'world' && e.timeStamp > visitOpenedAt) {
     const onButton = e.target instanceof HTMLElement && e.target.closest('button');
@@ -961,7 +1142,22 @@ function setupTouch() {
 
 // ---------- boot ----------
 
+/** Shown only when a save could not be read or written. */
+let dismissedWarning: string | null = null;
+function renderSaveWarning() {
+  $('save-warning').hidden = !dex.saveWarning || dex.saveWarning === dismissedWarning;
+  $('save-warning-text').textContent = dex.saveWarning ?? '';
+}
+$('save-warning').addEventListener('click', () => {
+  dismissedWarning = dex.saveWarning;
+  renderSaveWarning();
+});
+dex.onChange(renderSaveWarning);
+
 if (isTouch) setupTouch();
+renderMute();
+renderSaveWarning();
+updateMusic();
 reconcileGuardians();
 renderHUD();
 renderDex();
@@ -969,4 +1165,4 @@ scene.start();
 scene.init().then(() => $('loading').remove());
 
 // Exposed for debugging in the browser console.
-Object.assign(window, { axis: { dex, engine, scene, basement } });
+Object.assign(window, { axis: { dex, engine, scene, basement, bonds, audio } });

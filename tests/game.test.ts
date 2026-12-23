@@ -129,7 +129,7 @@ describe('violet archive and sanctuary heart', () => {
     expect(SANCTUARY_STILLS.length).toBe(6);
   });
 
-  it('tracks bond milestones and still unlocks up to 600', () => {
+  it('tracks bond milestones, and friendships keep counting past the last still', () => {
     const dex = new Chibidex(memory());
     expect(dex.unlockedStillCount('tsuki-moon')).toBe(0);
     dex.giftBond('tsuki-moon', 250);
@@ -137,7 +137,8 @@ describe('violet archive and sanctuary heart', () => {
     expect(dex.unlockedStillCount('tsuki-moon')).toBe(2);
     expect(dex.progressToNextStill('tsuki-moon')).toEqual({ current: 50, target: 100, percent: 0.5 });
     dex.giftBond('tsuki-moon', 400);
-    expect(dex.friendshipCount('tsuki-moon')).toBe(600);
+    expect(dex.friendshipCount('tsuki-moon')).toBe(650);
+    expect(dex.progressToNextStill('tsuki-moon')).toEqual({ current: 600, target: 600, percent: 1 });
     expect(dex.unlockedStillCount('tsuki-moon')).toBe(6);
     expect(dex.totalUnlockedStills(false)).toBe(6);
     expect(dex.totalUnlockedStills(true)).toBe(108);
